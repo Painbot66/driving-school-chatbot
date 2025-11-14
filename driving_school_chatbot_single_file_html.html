@@ -1,0 +1,282 @@
+<!--
+Driving School Chatbot — single-file HTML
+Description: A lightweight, rule-based chatbot for a driving school. 
+- Single HTML file (no build tools). Good for GitHub Pages or uploading to any static host.
+- Features: keyword intent matching, small built-in knowledge base (rules, documents, license, road signs, scheduling), admin panel to add Q&A dynamically (stored in localStorage), robust error handling (outerror logging), and simple UI.
+How to use:
+1. Save this file as `driving-school-chatbot.html`.
+2. Open locally in a browser (double-click) or host on GitHub Pages by pushing to a repository and enabling Pages (docs below).
+3. To upload to GitHub:
+   - Create a new repo on GitHub (e.g. `driving-school-chatbot`).
+   - Add this file to the repo (Upload files or git push).
+   - Enable GitHub Pages in repo settings (branch: main / folder: root) or use the `docs/` folder.
+   - The chatbot will be available at `https://<your-username>.github.io/<repo-name>/driving-school-chatbot.html`.
+
+Notes on customization:
+- Edit the `KNOWLEDGE_BASE` object below to add or change Q/A pairs.
+- This is intentionally simple (no server). For advanced features (user auth, analytics, AI integration), connect a backend.
+
+-->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Driving School Chatbot</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--muted:#94a3b8;--accent:#60a5fa}
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;margin:0;background:linear-gradient(180deg,#071129 0%,#081226 100%);color:#e6eef8;display:flex;align-items:center;justify-content:center;height:100vh}
+    .app{width:100%;max-width:960px;background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));border-radius:12px;box-shadow:0 10px 30px rgba(2,6,23,0.7);overflow:hidden;display:grid;grid-template-columns:1fr 360px}
+    header{padding:18px 22px;background:linear-gradient(90deg,rgba(255,255,255,0.01),rgba(255,255,255,0.005));display:flex;align-items:center;gap:12px}
+    header h1{margin:0;font-size:18px}
+    .left{padding:20px;display:flex;flex-direction:column;height:620px}
+    .chat{flex:1;overflow:auto;padding-right:6px}
+    .message{margin:8px 0;max-width:78%;padding:10px 12px;border-radius:10px}
+    .user{background:#063a6f;margin-left:auto}
+    .bot{background:linear-gradient(180deg,#0b2a48,#05213a)}
+    .controls{display:flex;gap:8px;padding-top:12px}
+    input[type=text]{flex:1;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit}
+    button{padding:10px 12px;border-radius:8px;border:none;background:var(--accent);color:#042a42;font-weight:600;cursor:pointer}
+    .right{background:#021827;padding:18px;border-left:1px solid rgba(255,255,255,0.02);display:flex;flex-direction:column;gap:12px}
+    .card{background:rgba(255,255,255,0.01);padding:12px;border-radius:8px}
+    label{font-size:13px;color:var(--muted)}
+    small{color:var(--muted);font-size:12px}
+    .kb-list{max-height:220px;overflow:auto}
+    .kb-item{padding:6px;border-radius:6px;margin:6px 0;background:rgba(255,255,255,0.01);cursor:pointer}
+    footer{padding:12px;text-align:center;color:var(--muted);font-size:12px}
+    .error-log{background:#2a0b0b;color:#ffd2d2;padding:8px;border-radius:6px;font-size:12px;max-height:120px;overflow:auto}
+  </style>
+</head>
+<body>
+  <div class="app" role="application" aria-label="Driving School Chatbot">
+    <div class="left">
+      <header>
+        <div style="width:44px;height:44px;background:linear-gradient(135deg,var(--accent),#7dd3fc);border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:700;color:#042a42">DS</div>
+        <div>
+          <h1>Lyvra Driving School — Bot</h1>
+          <small>Ask about licence, documents, road rules, classes, timing and more.</small>
+        </div>
+      </header>
+
+      <div id="chat" class="chat" aria-live="polite"></div>
+
+      <div class="controls">
+        <input id="input" type="text" placeholder="Type your question... e.g. 'What documents are needed for learner's license?'" />
+        <button id="send">Send</button>
+        <button id="voice">🎤</button>
+      </div>
+
+      <footer>
+        Tip: try "documents for license", "road signs", "schedule" or "speed limits".
+      </footer>
+    </div>
+
+    <aside class="right">
+      <div class="card">
+        <label>Knowledge base (click to ask)</label>
+        <div id="kb" class="kb-list"></div>
+      </div>
+
+      <div class="card">
+        <label>Admin — add Q/A</label>
+        <input id="q" type="text" placeholder="Question (e.g., documents for license)" />
+        <input id="a" type="text" placeholder="Answer (short)" />
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button id="addKb">Add</button>
+          <button id="clearKb">Clear saved</button>
+        </div>
+        <small>Added pairs persist in your browser's localStorage.</small>
+      </div>
+
+      <div class="card">
+        <label>Outer error log</label>
+        <div id="err" class="error-log">No errors yet.</div>
+      </div>
+
+      <div class="card">
+        <label>About</label>
+        <small>Static, rule-based chatbot suitable for GitHub Pages. Edit the KNOWLEDGE_BASE in the file to change responses.</small>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+  (function(){
+    try{
+      // ---- Knowledge base: edit these pairs to change behaviour ----
+      const KNOWLEDGE_BASE = [
+        {q:['documents','document','paper','papers','what to bring'],'a':'For a learner\'s license bring ID proof, address proof, passport-size photos and the application form. Contact your local RTO for exact list.'},
+        {q:['learner','learner license','how to apply','apply license'],'a':'To apply for a learner\'s license, fill the application at your RTO or online and appear for the learner\'s test if required.'},
+        {q:['license','driving license','permanent license','dl'],'a':'After holding a learner\'s license and practicing for the required period, you can apply for a permanent driving license and take the driving test.'},
+        {q:['speed','speed limit','how fast','kmph'],'a':'Speed limits vary by road type: typically 50 km/h in city areas, 80-100 km/h on highways. Always follow local posted signs.'},
+        {q:['traffic sign','road sign','signs','signals'],'a':'Common road signs: Stop, Give Way/Yield, Speed Limit, No Entry, One Way. Learn their shapes and colours for tests.'},
+        {q:['signal','traffic light','right of way'],'a':'Traffic lights: Red = stop, Yellow = prepare to stop, Green = go. At junctions, follow priority rules and road markings.'},
+        {q:['helmet','two wheeler','helmet law'],'a':'Wearing a helmet is mandatory for motorcycle riders and pillion riders in many jurisdictions. Use a certified helmet.'},
+        {q:['seat belt','seatbelt','seat belt law'],'a':'Seat belts must be worn by drivers and front-seat passengers. Child seats are required for young children.'},
+        {q:['how to practice','practice tips','training','lessons'],'a':'Practice in low-traffic areas, learn clutch control and parking, practise reversing and parallel parking, and take mock tests.'},
+        {q:['fees','price','cost','charges'],'a':'Fees depend on the driving school and the RTO. Contact your local Lyvra branch for exact pricing and packages.'},
+        {q:['schedule','timings','batch','class'],'a':'Class schedules vary. Typical batches: morning (8–10), afternoon (2–4), evening (6–8). Check with your nearby centre.'},
+        {q:['exam','test','what will they ask','questions in exam'],'a':'Driving tests include vehicle control, road signs, parking, and compliance with traffic rules. Some RTOs have computerised tests.'}
+      ];
+      // ---- end knowledge base ----
+
+      // UI elements
+      const chat = document.getElementById('chat');
+      const input = document.getElementById('input');
+      const send = document.getElementById('send');
+      const voice = document.getElementById('voice');
+      const kbDiv = document.getElementById('kb');
+      const qIn = document.getElementById('q');
+      const aIn = document.getElementById('a');
+      const addKb = document.getElementById('addKb');
+      const clearKb = document.getElementById('clearKb');
+      const errDiv = document.getElementById('err');
+
+      // Utilities
+      function logError(e){
+        console.error(e);
+        try{
+          const now = new Date().toLocaleString();
+          if(errDiv.innerText === 'No errors yet.') errDiv.innerText = '';
+          errDiv.innerText = now + ' — ' + (e && e.message ? e.message : String(e)) + '\n' + errDiv.innerText;
+        }catch(e2){console.error('Could not render error log', e2)}
+      }
+
+      // Local storage keys
+      const LS_KB = 'ds_bot_custom_kb_v1';
+
+      function loadCustomKB(){
+        try{
+          const raw = localStorage.getItem(LS_KB);
+          return raw ? JSON.parse(raw) : [];
+        }catch(e){ logError(e); return []; }
+      }
+
+      function saveCustomKB(list){
+        try{ localStorage.setItem(LS_KB, JSON.stringify(list)); } catch(e){ logError(e); }
+      }
+
+      // Render knowledge base list (built-in + custom)
+      function getMergedKB(){
+        const custom = loadCustomKB();
+        return [...custom.reverse(), ...KNOWLEDGE_BASE]; // custom first
+      }
+
+      function renderKB(){
+        kbDiv.innerHTML = '';
+        getMergedKB().forEach(item => {
+          const el = document.createElement('div');
+          el.className = 'kb-item';
+          el.innerText = (item.q && item.q[0]) ? item.q[0] : (item.q || 'custom');
+          el.addEventListener('click', ()=>{ handleUserMessage(el.innerText); });
+          kbDiv.appendChild(el);
+        });
+      }
+
+      // Simple matching: lowercase includes any keyword or fuzzy score
+      function findAnswer(text){
+        try{
+          text = (text||'').toLowerCase();
+          const kb = getMergedKB();
+
+          // direct matches first
+          for(const item of kb){
+            if(!item.q) continue;
+            for(const kw of (Array.isArray(item.q) ? item.q : [item.q])){
+              const k = kw.toLowerCase();
+              if(text.includes(k)) return item.a;
+            }
+          }
+
+          // fallback: match by words overlap
+          const words = text.split(/\W+/).filter(Boolean);
+          let best=null, bestScore=0;
+          for(const item of kb){
+            const keywords = (Array.isArray(item.q)?item.q:item.q+'').join(' ').toLowerCase().split(/\W+/).filter(Boolean);
+            const score = keywords.reduce((s,k)=> s + (words.includes(k) ? 1 : 0), 0);
+            if(score>bestScore){ bestScore=score; best=item; }
+          }
+          if(bestScore>0) return best.a;
+
+          // last resort: canned response
+          return "I\'m not sure about that. You can ask about licence, documents, road signs, schedules, fees, or add a custom Q/A in the admin panel.";
+        }catch(e){ logError(e); return 'Sorry, something went wrong while finding an answer.'; }
+      }
+
+      // Render chat messages
+      function appendMessage(text, from='bot'){
+        const m = document.createElement('div');
+        m.className = 'message ' + (from==='user' ? 'user' : 'bot');
+        m.innerText = text;
+        chat.appendChild(m);
+        chat.scrollTop = chat.scrollHeight;
+      }
+
+      // Main handler
+      function handleUserMessage(raw){
+        try{
+          const text = (raw||'').toString().trim();
+          if(!text) return;
+          appendMessage(text,'user');
+          // simulate thinking
+          appendMessage('...', 'bot');
+          setTimeout(()=>{
+            // remove the '...' message
+            const nodes = Array.from(chat.querySelectorAll('.message.bot'));
+            const last = nodes[nodes.length-1];
+            if(last && last.innerText==='...') last.remove();
+            const ans = findAnswer(text);
+            appendMessage(ans,'bot');
+          }, 300);
+        }catch(e){ logError(e); appendMessage('Error handling message.'); }
+      }
+
+      // Controls
+      send.addEventListener('click', ()=>{ handleUserMessage(input.value); input.value=''; input.focus(); });
+      input.addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ handleUserMessage(input.value); input.value=''; } });
+
+      // Voice: use Web Speech API if available (permission required)
+      voice.addEventListener('click', ()=>{
+        try{
+          const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+          if(!SpeechRecognition) return alert('Speech recognition not supported in this browser.');
+          const rec = new SpeechRecognition();
+          rec.lang = 'en-IN';
+          rec.onresult = (ev)=>{ const t = ev.results[0][0].transcript; handleUserMessage(t); };
+          rec.onerror = (ev)=>{ logError(ev.error || ev); };
+          rec.start();
+        }catch(e){ logError(e); }
+      });
+
+      addKb.addEventListener('click', ()=>{
+        try{
+          const qq = qIn.value.trim();
+          const aa = aIn.value.trim();
+          if(!qq || !aa) return alert('Add both question and answer.');
+          const list = loadCustomKB();
+          list.push({q:[qq], a:aa});
+          saveCustomKB(list);
+          qIn.value=''; aIn.value=''; renderKB();
+          alert('Added to local knowledge base.');
+        }catch(e){ logError(e); }
+      });
+
+      clearKb.addEventListener('click', ()=>{
+        if(!confirm('Clear saved custom Q/A (this will remove only browser-saved pairs)?')) return;
+        try{ localStorage.removeItem(LS_KB); renderKB(); }catch(e){ logError(e); }
+      });
+
+      // initial render
+      renderKB();
+      appendMessage('Hello! I\'m the driving school assistant. Ask me about documents, licences, road signs, schedules or fees.','bot');
+
+    }catch(e){
+      // outer try-catch to capture any unexpected startup errors
+      try{ document.getElementById('err').innerText = (e && e.message) ? e.message : String(e); }catch(_){}
+      console.error('Fatal error initializing chatbot', e);
+    }
+  })();
+  </script>
+</body>
+</html>
